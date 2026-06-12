@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid'
 import { getFileUrl } from '@/api/files'
 import type {
   ClipSource,
@@ -97,7 +98,7 @@ function runWorkerClipJob(
   sourceUrl: string,
   range: VideoClipRange,
 ): { jobId: string; promise: Promise<Blob>; abort: () => void } {
-  const jobId = crypto.randomUUID()
+  const jobId = uuidv4()
   const workerInstance = resolveWorker()
   let rejectPending: ((error: Error) => void) | null = null
 
@@ -205,7 +206,7 @@ export function startVideoClipJob(source: ClipSource, range: VideoClipRange): Vi
   })()
 
   return {
-    id: crypto.randomUUID(),
+    id: uuidv4(),
     promise,
     abort,
   }

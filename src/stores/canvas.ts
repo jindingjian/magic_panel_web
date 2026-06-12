@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Connection } from '@vue-flow/core'
+import { v4 as uuidv4 } from 'uuid'
 import {
   getCanvasDetail,
   getCanvasTask,
@@ -154,7 +155,7 @@ export const useCanvasStore = defineStore('canvas', () => {
   }
 
   function createUuid() {
-    return crypto.randomUUID()
+    return uuidv4()
   }
 
   function applySelection(ids: Iterable<string>, primaryId?: string | null) {

@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import { v4 as uuidv4 } from 'uuid'
 
 import { chatApi, type ChatStreamEvent, type SendAttachmentPayload } from '@/api/chat'
 import type {
@@ -29,7 +30,7 @@ function createDraftSession(
 ): ChatSession {
   const now = Date.now()
   return {
-    id: `${DRAFT_SESSION_PREFIX}${crypto.randomUUID()}`,
+    id: `${DRAFT_SESSION_PREFIX}${uuidv4()}`,
     title: '新会话',
     messages: [],
     createdAt: now,
@@ -798,7 +799,7 @@ export const useChatStore = defineStore('chat', () => {
       }
 
       case 'STEP_STARTED': {
-        const stepId = typeof data.stepId === 'string' ? data.stepId : crypto.randomUUID()
+        const stepId = typeof data.stepId === 'string' ? data.stepId : uuidv4()
         const name = typeof data.name === 'string' ? data.name : '处理中'
         upsertRunStep(assistantMessage.runSteps || (assistantMessage.runSteps = []), {
           id: stepId,
@@ -809,7 +810,7 @@ export const useChatStore = defineStore('chat', () => {
       }
 
       case 'STEP_FINISHED': {
-        const stepId = typeof data.stepId === 'string' ? data.stepId : crypto.randomUUID()
+        const stepId = typeof data.stepId === 'string' ? data.stepId : uuidv4()
         const metadata = data.metadata as Record<string, unknown> | undefined
         upsertRunStep(assistantMessage.runSteps || (assistantMessage.runSteps = []), {
           id: stepId,
