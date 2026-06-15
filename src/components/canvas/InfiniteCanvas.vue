@@ -6,7 +6,7 @@
       class="canvas-flow h-full w-full bg-canvas-bg"
       :min-zoom="0.1"
       :max-zoom="2"
-      :delete-key-code="['Backspace', 'Delete']"
+      :delete-key-code="null"
       :selection-key-code="true"
       :selection-mode="SelectionMode.Partial"
       :connect-on-click="false"
@@ -36,8 +36,8 @@
       @viewport-change="emitSchedulePanel"
     >
       <Background variant="dots" pattern-color="#2a2a2e" :gap="24" :size="1.5" />
-      <MiniMap />
-      <Controls />
+      <MiniMap position="bottom-left" />
+      <Controls position="bottom-left" class="!left-[212px]" />
 
       <template #node-ai="nodeProps">
         <AiNode
@@ -87,6 +87,7 @@ let connectionMade = false
 let draggedNodeIds: string[] = []
 let draggedNodeMoved = false
 let viewportAddIndex = 0
+let commitNodeDragHistory: (() => void) | null = null
 
 const emit = defineEmits<{
   connect: [params: Connection]
@@ -172,13 +173,8 @@ function addNodeConnected(preset: NodePreset, connectFrom: HandleConnectFrom) {
       preset.key,
       connectFrom.handleType,
     )
-    const node = canvasStore.addNode(preset, position)
+    const node = canvasStore.addNodeConnectedAtPosition(preset, position, connectFrom)
     if (!node) return
-    if (connectFrom.handleType === 'source') {
-      canvasStore.connect({ source: connectFrom.nodeId, target: node.id })
-    } else {
-      canvasStore.connect({ source: node.id, target: connectFrom.nodeId })
-    }
     applyHighlight(node.id)
     emit('schedule-panel')
     return node
@@ -338,6 +334,7 @@ function onNodeClick(event: NodeMouseEvent) {
 function onNodeDragStart(event: NodeDragEvent) {
   draggedNodeIds = event.nodes.length > 0 ? event.nodes.map(node => node.id) : [event.node.id]
   draggedNodeMoved = false
+  commitNodeDragHistory = canvasStore.recordHistory('移动节点')
   if (canvasStore.selectedNodeIds.has(event.node.id)) {
     canvasStore.setPrimarySelectedNode(event.node.id)
     applyHighlight()
@@ -372,9 +369,13 @@ function onNodeDragStop() {
     for (const id of draggedIds) {
       canvasStore.syncNodePosition(id)
     }
+    if (draggedNodeMoved) {
+      commitNodeDragHistory?.()
+    }
     draggedNodeIds = []
   }
   draggedNodeMoved = false
+  commitNodeDragHistory = null
   emit('node-dragging-change', false)
   emit('schedule-panel')
 }

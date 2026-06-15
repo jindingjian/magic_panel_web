@@ -146,6 +146,18 @@ function onAttachmentRemove(nodeId: string) {
   onSchedulePanel()
 }
 
+function onUndo() {
+  closeMenu()
+  canvasStore.undo()
+  onSchedulePanel()
+}
+
+function onRedo() {
+  closeMenu()
+  canvasStore.redo()
+  onSchedulePanel()
+}
+
 function onNodeDraggingChange(dragging: boolean) {
   isNodeDragging.value = dragging
   if (!dragging) onSchedulePanel()
@@ -270,12 +282,51 @@ function startResize(event: PointerEvent) {
   window.addEventListener('pointerup', stopResize)
 }
 
+function isEditableTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName.toLowerCase()
+  return tag === 'input' || tag === 'textarea' || target.isContentEditable
+}
+
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (isEditableTarget(event.target)) return
+
+  const key = event.key.toLowerCase()
+  const commandKey = event.metaKey || event.ctrlKey
+
+  if (commandKey && key === 'z') {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (event.shiftKey) onRedo()
+    else onUndo()
+    return
+  }
+
+  if (commandKey && key === 'y') {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    onRedo()
+    return
+  }
+
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (canvasStore.selectedNodeIds.size === 0 && !canvasStore.selectedNodeId) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    closeMenu()
+    canvasStore.deleteSelectedNodes()
+    onSchedulePanel()
+  }
+}
+
 onBeforeUnmount(() => {
   stopResize()
   if (uploadNoticeTimer) clearTimeout(uploadNoticeTimer)
+  document.removeEventListener('keydown', onDocumentKeydown, true)
 })
 
 onMounted(async () => {
+  document.addEventListener('keydown', onDocumentKeydown, true)
   const projectId = (route.params.projectId as string | undefined) ?? 'default'
   await canvasStore.loadProject(projectId)
   onSchedulePanel()
@@ -299,8 +350,12 @@ onMounted(async () => {
         <CanvasToolbar
           :project-name="canvasStore.projectName"
           :saving="canvasStore.saving"
+          :can-undo="canvasStore.canUndo"
+          :can-redo="canvasStore.canRedo"
           :presets="canvasStore.nodePresets"
           @add-node="onToolbarAddNode"
+          @undo="onUndo"
+          @redo="onRedo"
           @save="canvasStore.saveCurrentProject"
         />
 

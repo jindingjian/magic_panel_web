@@ -439,7 +439,7 @@ function commitEdit() {
   if (!isEditing.value) return
   const value = draft.value
   pendingDisplay.value = value
-  canvasStore.patchNodeData(props.id, { content: value })
+  canvasStore.updateNodeContent(props.id, value)
   isEditing.value = false
 }
 

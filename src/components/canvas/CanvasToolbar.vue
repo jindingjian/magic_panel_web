@@ -24,6 +24,29 @@
       {{ projectName }}
     </div>
 
+    <div class="grid grid-cols-2 gap-2">
+      <button
+        type="button"
+        class="inline-flex h-8 items-center justify-center rounded-lg border border-border-muted bg-[#252932] text-text-muted transition hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+        :disabled="!canUndo"
+        title="撤销"
+        aria-label="撤销"
+        @click="$emit('undo')"
+      >
+        <Undo2 class="size-4" />
+      </button>
+      <button
+        type="button"
+        class="inline-flex h-8 items-center justify-center rounded-lg border border-border-muted bg-[#252932] text-text-muted transition hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+        :disabled="!canRedo"
+        title="反撤销"
+        aria-label="反撤销"
+        @click="$emit('redo')"
+      >
+        <Redo2 class="size-4" />
+      </button>
+    </div>
+
     <div class="text-[13px] font-semibold text-text-muted">
       添加节点
     </div>
@@ -38,7 +61,7 @@
       {{ preset.label }}
     </button>
 
-    <p class="mt-1 text-[11px] leading-snug text-text-dim">
+    <!-- <p class="mt-1 text-[11px] leading-snug text-text-dim">
       点击节点展开输入框
     </p>
     <p class="text-[11px] leading-snug text-text-dim">
@@ -52,22 +75,27 @@
     </p>
     <p class="text-[11px] leading-snug text-text-dim">
       选中后 Delete / Backspace 删除
-    </p>
+    </p> -->
   </aside>
 </template>
 
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
+import { Redo2, Undo2 } from 'lucide-vue-next'
 import type { NodePreset } from '@/types/canvas'
 
 defineProps<{
   projectName: string
   saving: boolean
+  canUndo: boolean
+  canRedo: boolean
   presets: NodePreset[]
 }>()
 
 defineEmits<{
   'add-node': [preset: NodePreset]
+  undo: []
+  redo: []
   save: []
 }>()
 </script>
