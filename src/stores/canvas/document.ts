@@ -3,6 +3,7 @@
  */
 import type { Connection } from '@vue-flow/core'
 import { NODE_PRESETS } from '@/constants/nodePresets'
+import { DEFAULT_NODE_BODY_SIZE } from '@/constants/nodeStyles'
 import { getConnectedNodePosition } from '@/utils/nodeLayout'
 import { removePromptNodeReferences } from '@/utils/promptReferences'
 import type {
@@ -34,6 +35,10 @@ interface CanvasDocumentDeps {
   history: CanvasHistoryApi
   /** 生成 UUID 的工具 */
   createUuid: () => string
+  /** 节点选中状态应用回调 */
+  applySelection: (ids: Iterable<string>, primaryId?: string | null) => void
+  /** 多选状态控制回调 */
+  setMultiSelectionActive: (active: boolean) => void
   /** 节点选中控制回调 */
   selectNode: (id: string) => void
   /** 同步队列中追踪节点创建的动作 */
@@ -48,12 +53,51 @@ interface CanvasDocumentDeps {
   markEdgesRemoved: (edgesToRemove: SyncableEdge[]) => string[]
 }
 
+interface CanvasClipboardSnapshot {
+  nodes: AiFlowNode[]
+  edges: CanvasEdge[]
+}
+
+const PASTE_GROUP_GAP = 96
+
 /**
  * 创建画布文档图元编辑子模块。
  * 
  * @param deps 依赖项
  */
 export function createCanvasDocument(deps: CanvasDocumentDeps) {
+  let clipboardSnapshot: CanvasClipboardSnapshot | null = null
+  let pasteCount = 0
+
+  function cloneNode(node: AiFlowNode): AiFlowNode {
+    return JSON.parse(JSON.stringify(node)) as AiFlowNode
+  }
+
+  function cloneEdge(edge: CanvasEdge): CanvasEdge {
+    return JSON.parse(JSON.stringify(edge)) as CanvasEdge
+  }
+
+  function clearEdgeSelection(edge: CanvasEdge): CanvasEdge {
+    delete (edge as CanvasEdge & { selected?: boolean }).selected
+    return edge
+  }
+
+  function getNodeVisualWidth(node: AiFlowNode) {
+    const defaultSize = DEFAULT_NODE_BODY_SIZE[node.data.kind]
+    return Math.max(node.data.mediaSize?.width ?? defaultSize.width, defaultSize.width)
+  }
+
+  function getClipboardPasteOffset(snapshot: CanvasClipboardSnapshot) {
+    const left = Math.min(...snapshot.nodes.map(node => node.position.x))
+    const right = Math.max(...snapshot.nodes.map(node => node.position.x + getNodeVisualWidth(node)))
+    const width = right - left
+
+    return {
+      x: (width + PASTE_GROUP_GAP) * pasteCount,
+      y: 0,
+    }
+  }
+
   /**
    * 内部方法：构建一个符合前端 Vue-Flow 定义的 AI 节点对象。
    * 
@@ -210,6 +254,94 @@ export function createCanvasDocument(deps: CanvasDocumentDeps) {
   }
 
   /**
+   * 复制当前选中的节点及这些节点之间的内部连线到画布内存剪贴板。
+   *
+   * @returns 是否成功复制了至少一个节点
+   */
+  function copySelectedNodes() {
+    const ids = [...deps.selectedNodeIds.value]
+    if (ids.length === 0 && deps.selectedNodeId.value) ids.push(deps.selectedNodeId.value)
+    const selectedIds = new Set(ids)
+    const selectedNodes = deps.nodes.value.filter(node => selectedIds.has(node.id))
+    if (selectedNodes.length === 0) return false
+
+    clipboardSnapshot = {
+      nodes: selectedNodes.map(node => ({
+        ...cloneNode(node),
+        selected: false,
+      })),
+      edges: deps.edges.value
+        .filter(edge => selectedIds.has(edge.source) && selectedIds.has(edge.target))
+        .map(edge => clearEdgeSelection(cloneEdge(edge))),
+    }
+    pasteCount = 0
+    return true
+  }
+
+  /**
+   * 将画布内存剪贴板中的节点粘贴为一组新节点，并复制选区内部连线。
+   *
+   * @returns 粘贴生成的新节点列表
+   */
+  function pasteCopiedNodes() {
+    if (!clipboardSnapshot || clipboardSnapshot.nodes.length === 0) return []
+    const snapshot = clipboardSnapshot
+
+    return deps.history.withHistory('粘贴节点', () => {
+      pasteCount += 1
+      const offset = getClipboardPasteOffset(snapshot)
+      const idMap = new Map<string, string>()
+
+      const pastedNodes = snapshot.nodes.map(original => {
+        const nextId = deps.createUuid()
+        idMap.set(original.id, nextId)
+
+        const node = cloneNode(original)
+        node.id = nextId
+        node.position = {
+          x: original.position.x + offset.x,
+          y: original.position.y + offset.y,
+        }
+        node.selected = true
+        if (node.data.status === 'loading') {
+          node.data.status = 'idle'
+          node.data.errorMessage = undefined
+        }
+        return node
+      })
+
+      const pastedEdges = snapshot.edges
+        .map(original => {
+          const source = idMap.get(original.source)
+          const target = idMap.get(original.target)
+          if (!source || !target) return null
+
+          const edge = cloneEdge(original)
+          edge.id = deps.createUuid()
+          edge.source = source
+          edge.target = target
+          return clearEdgeSelection(edge)
+        })
+        .filter((edge): edge is CanvasEdge => Boolean(edge))
+
+      deps.nodes.value.forEach(node => {
+        node.selected = false
+      })
+      deps.nodes.value.push(...pastedNodes)
+      deps.edges.value.push(...pastedEdges)
+
+      pastedNodes.forEach(deps.trackNodeCreate)
+      pastedEdges.forEach(edge => deps.trackEdgeCreate(edge as unknown as SyncableEdge))
+
+      const pastedIds = pastedNodes.map(node => node.id)
+      deps.setMultiSelectionActive(pastedIds.length > 1)
+      deps.applySelection(pastedIds, pastedIds.at(-1) ?? null)
+
+      return pastedNodes
+    }) ?? []
+  }
+
+  /**
    * 移除目标节点与其指定的上游节点之间的连接线，同时自动清除目标节点中对上游引用的 Token（如 Prompt 里的引用标签）。
    * 
    * @param targetId 目标节点 ID (下游)
@@ -312,6 +444,8 @@ export function createCanvasDocument(deps: CanvasDocumentDeps) {
     addDefaultNode,
     connect,
     deleteSelectedNodes,
+    copySelectedNodes,
+    pasteCopiedNodes,
     removeUpstreamAttachment,
     isNodeConnected,
     patchNodeData,

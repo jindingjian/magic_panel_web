@@ -309,6 +309,25 @@ function onDocumentKeydown(event: KeyboardEvent) {
     return
   }
 
+  if (commandKey && key === 'c') {
+    if (canvasStore.selectedNodeIds.size === 0 && !canvasStore.selectedNodeId) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    canvasStore.copySelectedNodes()
+    return
+  }
+
+  if (commandKey && key === 'v') {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    const pastedNodes = canvasStore.pasteCopiedNodes()
+    if (pastedNodes.length > 0) {
+      closeMenu()
+      onSchedulePanel()
+    }
+    return
+  }
+
   if (event.key === 'Delete' || event.key === 'Backspace') {
     if (canvasStore.selectedNodeIds.size === 0 && !canvasStore.selectedNodeId) return
     event.preventDefault()
