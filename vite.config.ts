@@ -14,16 +14,16 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/chat-api': {
-        target: 'http://10.18.10.8:9909',
+        target: 'http://10.18.10.22:9909',
         changeOrigin: true,
         rewrite: path => path.replace(/^\/chat-api/, ''),
       },
       '/api': {
-        target: 'http://10.18.10.18:9909',
+        target: 'http://10.18.10.17:9909',
         changeOrigin: true,
       },
       '/files': {
-        target: 'http://10.18.10.18:9909',
+        target: 'http://10.18.10.17:9909',
         changeOrigin: true,
       },
     },

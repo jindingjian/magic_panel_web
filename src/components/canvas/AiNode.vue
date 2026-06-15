@@ -1,5 +1,5 @@
 <template>
-  <div class="ai-node flex flex-col overflow-visible">
+  <div class="ai-node nowheel flex flex-col overflow-visible">
     <CanvasMediaNodeToolbar
       v-if="showMediaToolbar"
       :node-id="id"

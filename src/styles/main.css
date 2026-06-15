@@ -147,12 +147,14 @@
 
   html {
     background: var(--background);
+    touch-action: pan-x pan-y;
   }
 
   body {
     @apply bg-background text-foreground;
     min-width: 320px;
     scrollbar-color: #14161a transparent;
+    touch-action: pan-x pan-y;
   }
 
   #app {

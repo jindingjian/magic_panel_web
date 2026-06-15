@@ -10,7 +10,7 @@
       :selection-key-code="true"
       :selection-mode="SelectionMode.Partial"
       :connect-on-click="false"
-      :pan-on-drag="false"
+      :pan-on-drag="[1]"
       :pan-on-scroll="true"
       :pan-on-scroll-mode="PanOnScrollMode.Free"
       :zoom-on-scroll="false"
