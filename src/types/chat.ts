@@ -13,6 +13,7 @@ export interface ToolEvent {
 
 export type ChatMode = 'chat' | 'skill' | 'expert'
 export type ChatAttachmentType = 'image' | 'video' | 'audio' | 'file'
+export type ChatContextNodeKind = 'text' | 'image' | 'video'
 
 export interface ChatAttachment {
   type: ChatAttachmentType
@@ -31,6 +32,16 @@ export interface ChatPendingAttachment {
   fileId?: string
   uploadStatus?: 'pending' | 'uploading' | 'uploaded' | 'error'
   uploadError?: string
+}
+
+export interface ChatContextNode {
+  id: string
+  kind: ChatContextNodeKind
+  title: string
+  previewText: string
+  url?: string
+  src?: string
+  text?: string
 }
 
 export interface ChatTextBlock {
@@ -74,6 +85,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   attachments?: ChatAttachment[]
+  contextNodes?: ChatContextNode[]
   blocks: ChatContentBlock[]
   seq?: number
   createdAt?: number

@@ -5,8 +5,8 @@ import { MessageCircle } from 'lucide-vue-next'
 import { useCanvasStore } from '@/stores/canvas'
 import { useCanvasLayoutStore } from '@/stores/canvasLayout'
 import { getNodePrompt } from '@/utils/nodeText'
-import { getPrimaryMediaUrl } from '@/utils/nodeMedia'
-import { getUpstreamNodeAttachments } from '@/utils/nodeGraph'
+import { getPrimaryMediaUpload, getPrimaryMediaUrl } from '@/utils/nodeMedia'
+import { getNodeAttachment, getUpstreamNodeAttachments } from '@/utils/nodeGraph'
 import { useNodePanel } from '@/composables/useNodePanel'
 import { useMediaUploadButton } from '@/composables/useMediaUploadButton'
 import { useCanvasContextMenu } from '@/composables/useCanvasContextMenu'
@@ -17,7 +17,8 @@ import NodeInputPanel from '@/components/canvas/NodeInputPanel.vue'
 import MediaUploadButton from '@/components/canvas/MediaUploadButton.vue'
 import CanvasContextMenu from '@/components/canvas/CanvasContextMenu.vue'
 import ChatView from './canvasChat/ChatView.vue'
-import type { ImageAspectRatio, NodePreset, MediaSplitGridSize, VideoClipRange } from '@/types/canvas'
+import type { ChatContextNode } from '@/types/chat'
+import type { AiFlowNode, ImageAspectRatio, NodePreset, MediaSplitGridSize, VideoClipRange } from '@/types/canvas'
 
 const route = useRoute()
 const canvasStore = useCanvasStore()
@@ -25,6 +26,8 @@ const layoutStore = useCanvasLayoutStore()
 const canvasRef = useTemplateRef('canvasRef')
 const isResizing = ref(false)
 const isNodeDragging = ref(false)
+const isCanvasContextPicking = ref(false)
+const chatContextNodes = ref<ChatContextNode[]>([])
 
 type UploadNoticeStatus = 'uploading' | 'success' | 'error'
 
@@ -182,6 +185,62 @@ function onPaneInteraction() {
   onSchedulePanel()
 }
 
+function beginCanvasContextPick() {
+  layoutStore.openChatPanel()
+  closeMenu()
+  isCanvasContextPicking.value = true
+}
+
+function stopCanvasContextPick() {
+  isCanvasContextPicking.value = false
+}
+
+function resolveContextNodeSrc(node: AiFlowNode) {
+  const upload = getPrimaryMediaUpload(node.data)
+  const url = getPrimaryMediaUrl(node.data)
+
+  if (upload?.remoteUrl) return upload.remoteUrl
+  if (upload?.objectKey?.startsWith('http')) return upload.objectKey
+  if (url && !url.startsWith('blob:')) return url
+  return undefined
+}
+
+function onPickContextNode(node: AiFlowNode) {
+  const attachment = getNodeAttachment(node)
+  if (!attachment) {
+    showUploadNotice('error', '仅支持文本、图片、视频节点', 1800)
+    return
+  }
+
+  const contextNode: ChatContextNode = {
+    id: attachment.id,
+    kind: attachment.kind,
+    title: attachment.title,
+    previewText: attachment.previewText,
+    url: attachment.url,
+  }
+
+  if (attachment.kind === 'text') {
+    contextNode.text = attachment.previewText
+  } else {
+    const src = resolveContextNodeSrc(node)
+    if (!src) {
+      showUploadNotice('error', '请等待媒体上传完成后再添加', 2200)
+      return
+    }
+    contextNode.src = src
+  }
+
+  const exists = chatContextNodes.value.some(item => item.id === contextNode.id)
+  if (exists) {
+    showUploadNotice('success', '已在聊天附件栏', 1200)
+    return
+  }
+
+  chatContextNodes.value = [...chatContextNodes.value, contextNode]
+  showUploadNotice('success', '已添加到聊天附件栏', 1200)
+}
+
 async function onMediaUpload(payload: File | { nodeId: string; file: File }) {
   const file = payload instanceof File ? payload : payload.file
   const nodeId = payload instanceof File ? activeEditableNode.value?.id : payload.nodeId
@@ -294,6 +353,13 @@ function onDocumentKeydown(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   const commandKey = event.metaKey || event.ctrlKey
 
+  if (event.key === 'Escape' && isCanvasContextPicking.value) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    stopCanvasContextPick()
+    return
+  }
+
   if (commandKey && key === 'z') {
     event.preventDefault()
     event.stopImmediatePropagation()
@@ -382,6 +448,7 @@ onMounted(async () => {
           ref="canvasRef"
           v-model:nodes="canvasStore.nodes"
           v-model:edges="canvasStore.edges"
+          :context-picking="isCanvasContextPicking"
           @connect="canvasStore.connect"
           @pane-interaction="onPaneInteraction"
           @pane-context-menu="onPaneContextMenu"
@@ -391,7 +458,27 @@ onMounted(async () => {
           @media-upload="onMediaUpload"
           @split-and-upload="onSplitAndUpload"
           @clip-video="onClipVideo"
+          @pick-context-node="onPickContextNode"
         />
+
+        <div
+          v-if="isCanvasContextPicking"
+          class="absolute left-1/2 top-3 z-[90] flex w-[min(300px,calc(100vw-24px))] -translate-x-1/2 items-center justify-between rounded-xl bg-emerald-400 px-3 py-2 text-black shadow-[0_12px_28px_rgba(52,211,153,0.2)] ring-1 ring-white/20"
+          role="status"
+          aria-live="polite"
+        >
+          <div class="min-w-0">
+            <div class="truncate text-sm font-bold leading-none">从画布添加</div>
+            <div class="mt-0.5 truncate text-xs font-medium text-black/62">点击节点添加为引用</div>
+          </div>
+          <button
+            type="button"
+            class="ml-3 h-7 shrink-0 rounded-full bg-black/16 px-3 text-xs font-semibold text-black transition hover:bg-black/24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/45"
+            @click="stopCanvasContextPick"
+          >
+            退出
+          </button>
+        </div>
 
         <div
           v-if="uploadNotice"
@@ -459,7 +546,12 @@ onMounted(async () => {
         />
       </div>
 
-      <ChatView class="min-w-0 flex-1" @close="layoutStore.closeChatPanel" />
+      <ChatView
+        v-model:context-nodes="chatContextNodes"
+        class="min-w-0 flex-1"
+        @begin-canvas-context-pick="beginCanvasContextPick"
+        @close="layoutStore.closeChatPanel"
+      />
     </aside>
 
     <Teleport to="body">

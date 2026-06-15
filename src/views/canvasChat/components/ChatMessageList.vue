@@ -23,6 +23,7 @@ defineProps<Props>()
           v-if="msg.role === 'user'"
           :content="msg.content"
           :attachments="msg.attachments"
+          :context-nodes="msg.contextNodes"
         />
         <ChatAssistantMessage
           v-else

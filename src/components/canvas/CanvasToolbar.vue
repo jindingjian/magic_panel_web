@@ -1,6 +1,6 @@
 <template>
   <aside
-    class="absolute left-4 top-4 z-10 flex w-40 flex-col gap-2 rounded-xl border border-zinc-800 bg-zinc-900/95 p-3.5 shadow-xl shadow-black/40 backdrop-blur-sm"
+    class="absolute left-4 top-4 z-[80] flex w-40 flex-col gap-2 rounded-xl border border-zinc-800 bg-zinc-900/95 p-3.5 shadow-xl shadow-black/40 backdrop-blur-sm"
   >
     <div class="mb-1 flex items-center justify-between gap-2">
       <RouterLink

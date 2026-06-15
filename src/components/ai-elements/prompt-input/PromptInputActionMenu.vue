@@ -6,10 +6,14 @@ type DropdownMenuProps = InstanceType<typeof DropdownMenu>['$props']
 interface Props extends /* @vue-ignore */ DropdownMenuProps {}
 
 const props = defineProps<Props>()
+
+const emit = defineEmits<{
+  (e: 'update:open', value: boolean): void
+}>()
 </script>
 
 <template>
-  <DropdownMenu v-bind="props">
+  <DropdownMenu v-bind="props" @update:open="emit('update:open', $event)">
     <slot />
   </DropdownMenu>
 </template>

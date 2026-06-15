@@ -3,6 +3,8 @@ import type {
   ChatAttachmentType,
   ChatCheckerResult,
   ChatContentBlock,
+  ChatContextNode,
+  ChatContextNodeKind,
   ChatExpert,
   ChatMessage,
   ChatMode,
@@ -56,6 +58,7 @@ interface MessageResponse {
   role: ChatMessage['role']
   content: string | MessageContentBlockResponse[]
   attachments?: Array<Record<string, unknown>>
+  context_nodes?: Array<Record<string, unknown>>
   seq: number
   created_at: string
 }
@@ -126,6 +129,12 @@ interface ExpertResponse {
 export interface SendAttachmentPayload {
   file_id: string
   type: ChatAttachmentType
+}
+
+export interface SendContextNodePayload {
+  id: string
+  src?: string
+  text?: string
 }
 
 export interface ChatStreamEvent {
@@ -233,6 +242,44 @@ function mapUploadToAttachment(value: FileUploadResponse): ChatAttachment {
     mediaType: value.content_type,
     filename: value.filename,
     url: value.url,
+  }
+}
+
+function normalizeContextNodeKind(value: unknown, src?: string): ChatContextNodeKind {
+  if (value === 'text' || value === 'image' || value === 'video') return value
+  if (src?.match(/\.(mp4|webm|mov)(\?|$)/i)) return 'video'
+  if (src) return 'image'
+  return 'text'
+}
+
+function mapContextNode(value: Record<string, unknown>): ChatContextNode {
+  const src = typeof value.src === 'string'
+    ? value.src
+    : typeof value.url === 'string'
+      ? value.url
+      : undefined
+  const text = typeof value.text === 'string'
+    ? value.text
+    : typeof value.content === 'string'
+      ? value.content
+      : undefined
+  const kind = normalizeContextNodeKind(value.kind ?? value.type, src)
+  const title = typeof value.title === 'string'
+    ? value.title
+    : kind === 'text'
+      ? '画布文本'
+      : kind === 'video'
+        ? '画布视频'
+        : '画布图片'
+
+  return {
+    id: typeof value.id === 'string' ? value.id : `context-${Date.now()}`,
+    kind,
+    title,
+    previewText: text || title,
+    url: src,
+    src,
+    text,
   }
 }
 
@@ -347,12 +394,16 @@ function parseMessageBlocks(
 
 export function mapMessage(value: MessageResponse): ChatMessage {
   const parsed = parseMessageBlocks(value.content, value.attachments)
+  const contextNodes = Array.isArray(value.context_nodes)
+    ? value.context_nodes.map(mapContextNode)
+    : []
 
   return {
     id: value.id,
     role: value.role,
     content: parsed.text,
     attachments: parsed.attachments,
+    contextNodes,
     blocks: parsed.blocks,
     seq: value.seq,
     createdAt: toTimestamp(value.created_at),
@@ -592,15 +643,18 @@ export const chatApi = {
     conversationId: string
     message: string
     attachments: SendAttachmentPayload[]
+    contextNodes?: SendContextNodePayload[]
   }): Promise<NonStreamReply> {
+    const body = {
+      message: options.message,
+      attachments: options.attachments,
+      context_nodes: options.contextNodes ?? [],
+    }
     const data = await jsonRequest<SendMessageResponse>(
       `/chat/conversations/${options.conversationId}/send`,
       {
         method: 'POST',
-        body: JSON.stringify({
-          message: options.message,
-          attachments: options.attachments,
-        }),
+        body: JSON.stringify(body),
       },
     )
 
@@ -624,6 +678,7 @@ export const chatApi = {
     mode: ChatMode
     message: string
     attachments: SendAttachmentPayload[]
+    contextNodes?: SendContextNodePayload[]
     skillId?: string
     expertId?: string
     onEvent: (event: ChatStreamEvent) => void
@@ -635,14 +690,17 @@ export const chatApi = {
       headers.set(key, value)
     }
 
+    const body = {
+      message: options.message,
+      attachments: options.attachments,
+      context_nodes: options.contextNodes ?? [],
+      ...buildModePayload(options),
+    }
+
     const response = await fetch(apiUrl(`/chat/conversations/${options.conversationId}/stream`), {
       method: 'POST',
       headers,
-      body: JSON.stringify({
-        message: options.message,
-        attachments: options.attachments,
-        ...buildModePayload(options),
-      }),
+      body: JSON.stringify(body),
     })
 
     await readEventStream(response, options.onEvent)

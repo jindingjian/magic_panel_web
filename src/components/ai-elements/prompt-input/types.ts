@@ -1,5 +1,6 @@
 import type { FileUIPart } from 'ai'
 import type { Ref } from 'vue'
+import type { ChatContextNode } from '@/types/chat'
 
 export interface AttachmentFile extends Omit<FileUIPart, 'type'> {
   id: string
@@ -13,6 +14,7 @@ export interface AttachmentFile extends Omit<FileUIPart, 'type'> {
 export interface PromptInputMessage {
   text: string
   files: AttachmentFile[]
+  contextNodes?: ChatContextNode[]
 }
 
 export interface PromptInputContext {

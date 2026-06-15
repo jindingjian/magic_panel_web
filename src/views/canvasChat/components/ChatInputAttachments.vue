@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import { PromptInputHeader, usePromptInput } from '@/components/ai-elements/prompt-input'
 import { useChatStore } from '@/stores/chat'
+import type { ChatContextNode } from '@/types/chat'
+import type { UpstreamNodeAttachment } from '@/types/canvas'
 import { computed, watch } from 'vue'
+import CanvasUpstreamAttachmentTile from '@/components/canvas/CanvasUpstreamAttachmentTile.vue'
 import ChatAttachmentTile from './ChatAttachmentTile.vue'
+
+const props = withDefaults(defineProps<{
+  contextNodes?: ChatContextNode[]
+}>(), {
+  contextNodes: () => [],
+})
 
 const emit = defineEmits<{
   (e: 'update:uploadBlocked', value: boolean): void
   (e: 'uploadError', message: string): void
+  (e: 'removeContextNode', id: string): void
 }>()
 
 const chatStore = useChatStore()
@@ -19,6 +29,16 @@ const hasUploadBlocked = computed(() =>
     || file.uploadStatus === 'uploading'
     || file.uploadStatus === 'error',
   ),
+)
+
+const contextAttachments = computed<UpstreamNodeAttachment[]>(() =>
+  props.contextNodes.map(node => ({
+    id: node.id,
+    kind: node.kind,
+    title: node.title,
+    previewText: node.previewText,
+    url: node.url,
+  })),
 )
 
 function formatUploadError(error: unknown) {
@@ -80,10 +100,16 @@ watch(
 
 <template>
   <PromptInputHeader
-    v-if="files.length"
+    v-if="files.length || contextAttachments.length"
     class="overflow-visible border-b border-white/10 px-3 pb-2 pt-3"
   >
     <div class="flex w-full flex-wrap items-center gap-2 pb-0.5">
+      <CanvasUpstreamAttachmentTile
+        v-for="attachment in contextAttachments"
+        :key="`context-${attachment.id}`"
+        :attachment="attachment"
+        @remove="emit('removeContextNode', $event)"
+      />
       <ChatAttachmentTile
         v-for="file in files"
         :key="file.id"

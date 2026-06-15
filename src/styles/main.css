@@ -242,14 +242,23 @@
   overflow: visible !important;
 }
 
-.canvas-flow .vue-flow__node.node-highlight-primary {
+.canvas-flow .vue-flow__node.node-highlight-primary,
+.canvas-flow.canvas-flow--context-picking .vue-flow__node:hover {
   z-index: 9999 !important;
 }
 
-.canvas-flow .vue-flow__node.node-highlight-primary .ai-node__body {
+.canvas-flow .vue-flow__node.node-highlight-primary .ai-node__body,
+.canvas-flow.canvas-flow--context-picking .vue-flow__node:hover .ai-node__body {
   border-color: var(--accent);
   box-shadow:
     0 0 0 3px rgba(108, 140, 255, 0.4),
+    0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.canvas-flow.canvas-flow--context-picking .vue-flow__node:hover .ai-node__body {
+  border-color: rgb(52 211 153);
+  box-shadow:
+    0 0 0 3px rgba(52, 211, 153, 0.34),
     0 10px 30px rgba(0, 0, 0, 0.35);
 }
 

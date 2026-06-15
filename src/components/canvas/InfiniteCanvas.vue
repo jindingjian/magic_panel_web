@@ -1,9 +1,10 @@
 <template>
-  <div ref="canvasRoot" class="h-full w-full">
+  <div ref="canvasRoot" class="relative h-full w-full">
     <VueFlow
       v-model:nodes="nodes"
       v-model:edges="edges"
       class="canvas-flow h-full w-full bg-canvas-bg"
+      :class="{ 'canvas-flow--context-picking': props.contextPicking }"
       :min-zoom="0.1"
       :max-zoom="2"
       :delete-key-code="null"
@@ -33,7 +34,7 @@
       @node-drag-start="onNodeDragStart"
       @node-drag="onNodeDrag"
       @node-drag-stop="onNodeDragStop"
-      @viewport-change="emitSchedulePanel"
+      @viewport-change="onViewportChange"
     >
       <Background variant="dots" pattern-color="#2a2a2e" :gap="24" :size="1.5" />
       <MiniMap
@@ -56,11 +57,29 @@
         />
       </template>
     </VueFlow>
+
+    <div
+      v-if="showEmptyViewportHint"
+      class="pointer-events-auto absolute bottom-5 left-1/2 z-[70] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-full border border-white/10 bg-black/82 px-4 py-2 text-white shadow-[0_14px_34px_rgba(0,0,0,0.42)] backdrop-blur-md"
+      role="status"
+      aria-live="polite"
+    >
+      <span class="truncate text-xs font-semibold text-white/86">
+        当前视窗没有节点，可点击按钮快速回到内容区域
+      </span>
+      <button
+        type="button"
+        class="h-8 shrink-0 rounded-xl bg-emerald-400 px-4 text-xs font-bold text-black transition hover:bg-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-200"
+        @click="returnToLastNode"
+      >
+        回到节点
+      </button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, shallowRef } from 'vue'
+import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { PanOnScrollMode, SelectionMode, VueFlow } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import { MiniMap } from '@vue-flow/minimap'
@@ -75,6 +94,8 @@ import { getConnectedNodePosition } from '@/utils/nodeLayout'
 import type { AiFlowNode, CanvasEdge, MediaSplitGridSize, NodePreset, VideoClipRange } from '@/types/canvas'
 
 const HANDLE_CLICK_THRESHOLD = 5
+const EMPTY_VIEWPORT_HINT_DELAY_MS = 2000
+const NODE_HEADER_HEIGHT = 24
 const VIEWPORT_ADD_OFFSETS = [
   { x: 0, y: 0 },
   { x: 32, y: 32 },
@@ -85,9 +106,16 @@ const VIEWPORT_ADD_OFFSETS = [
 const nodes = defineModel<AiFlowNode[]>('nodes', { required: true })
 const edges = defineModel<CanvasEdge[]>('edges', { required: true })
 
+const props = withDefaults(defineProps<{
+  contextPicking?: boolean
+}>(), {
+  contextPicking: false,
+})
+
 const canvasStore = useCanvasStore()
 const canvasRoot = ref<HTMLElement | null>(null)
 const flowInstance = shallowRef<VueFlowStore | null>(null)
+const showEmptyViewportHint = ref(false)
 const { syncHighlight } = useSelectionHighlight(nodes, edges)
 
 let pendingHandleConnect: (HandleConnectFrom & { x: number; y: number }) | null = null
@@ -96,6 +124,8 @@ let draggedNodeIds: string[] = []
 let draggedNodeMoved = false
 let viewportAddIndex = 0
 let commitNodeDragHistory: (() => void) | null = null
+let lastCreatedNodeId: string | null = null
+let emptyViewportHintTimer: ReturnType<typeof setTimeout> | null = null
 
 const emit = defineEmits<{
   connect: [params: Connection]
@@ -107,6 +137,7 @@ const emit = defineEmits<{
   'media-upload': [payload: { nodeId: string; file: File }]
   'split-and-upload': [payload: { nodeId: string; size: MediaSplitGridSize }]
   'clip-video': [payload: { nodeId: string; range: VideoClipRange }]
+  'pick-context-node': [node: AiFlowNode]
 }>()
 
 function onPaneReady(instance: VueFlowStore) {
@@ -152,12 +183,18 @@ function getViewportNodePosition(preset: NodePreset) {
   }
 }
 
+function rememberCreatedNode(node?: AiFlowNode) {
+  if (node) lastCreatedNodeId = node.id
+}
+
 function addNodeInViewport(preset: NodePreset) {
   const position = getViewportNodePosition(preset) ?? undefined
   const node = canvasStore.addNode(preset, position)
   if (!node) return
+  rememberCreatedNode(node)
   applyHighlight(node.id)
   emit('schedule-panel')
+  showEmptyViewportHint.value = false
   return node
 }
 
@@ -165,8 +202,10 @@ function addNodeAtScreen(preset: NodePreset, clientX: number, clientY: number) {
   const flowPosition = screenToFlow(clientX, clientY)
   const node = canvasStore.addNode(preset, flowPosition)
   if (!node) return
+  rememberCreatedNode(node)
   applyHighlight(node.id)
   emit('schedule-panel')
+  showEmptyViewportHint.value = false
   return node
 }
 
@@ -183,16 +222,96 @@ function addNodeConnected(preset: NodePreset, connectFrom: HandleConnectFrom) {
     )
     const node = canvasStore.addNodeConnectedAtPosition(preset, position, connectFrom)
     if (!node) return
+    rememberCreatedNode(node)
     applyHighlight(node.id)
     emit('schedule-panel')
+    showEmptyViewportHint.value = false
     return node
   } else {
     const node = canvasStore.addNode(preset)
     if (!node) return
+    rememberCreatedNode(node)
     applyHighlight(node.id)
     emit('schedule-panel')
+    showEmptyViewportHint.value = false
     return node
   }
+}
+
+function getVisibleNodeElements() {
+  const root = canvasRoot.value
+  if (!root) return []
+  return [...root.querySelectorAll<HTMLElement>('.vue-flow__node')]
+}
+
+function isElementInViewport(element: HTMLElement, rootRect: DOMRect) {
+  const rect = element.getBoundingClientRect()
+  return (
+    rect.right > rootRect.left &&
+    rect.left < rootRect.right &&
+    rect.bottom > rootRect.top &&
+    rect.top < rootRect.bottom
+  )
+}
+
+function hasNodeInCurrentViewport() {
+  const root = canvasRoot.value
+  if (!root || nodes.value.length === 0) return true
+  const rootRect = root.getBoundingClientRect()
+  return getVisibleNodeElements().some(element => isElementInViewport(element, rootRect))
+}
+
+function clearEmptyViewportHintTimer() {
+  if (!emptyViewportHintTimer) return
+  clearTimeout(emptyViewportHintTimer)
+  emptyViewportHintTimer = null
+}
+
+function updateEmptyViewportHint() {
+  showEmptyViewportHint.value = nodes.value.length > 0 && !hasNodeInCurrentViewport()
+}
+
+function scheduleEmptyViewportCheck() {
+  clearEmptyViewportHintTimer()
+  showEmptyViewportHint.value = false
+  emptyViewportHintTimer = setTimeout(() => {
+    emptyViewportHintTimer = null
+    updateEmptyViewportHint()
+  }, EMPTY_VIEWPORT_HINT_DELAY_MS)
+}
+
+function getLastNode() {
+  if (lastCreatedNodeId) {
+    const remembered = nodes.value.find(node => node.id === lastCreatedNodeId)
+    if (remembered) return remembered
+  }
+  return nodes.value.at(-1)
+}
+
+function getNodeCenter(node: AiFlowNode) {
+  const size = node.data.mediaSize ?? DEFAULT_NODE_BODY_SIZE[node.data.kind]
+  return {
+    x: node.position.x + size.width / 2,
+    y: node.position.y + (size.height + NODE_HEADER_HEIGHT) / 2,
+  }
+}
+
+async function returnToLastNode() {
+  const node = getLastNode()
+  const instance = flowInstance.value
+  if (!node || !instance) return
+
+  const center = getNodeCenter(node)
+  const zoom = Math.max(0.45, Math.min(instance.getViewport().zoom || 1, 1.2))
+  await instance.setCenter(center.x, center.y, {
+    zoom,
+    duration: 420,
+  })
+  canvasStore.selectNode(node.id)
+  applyHighlight(node.id)
+  showEmptyViewportHint.value = false
+  clearEmptyViewportHintTimer()
+  emit('schedule-panel')
 }
 
 function onConnectStart(params: {
@@ -278,6 +397,11 @@ function onNodesChange(changes: NodeChange[]) {
     applyHighlight()
     emit('schedule-panel')
   }
+
+  if (nodes.value.length === 0) {
+    showEmptyViewportHint.value = false
+    clearEmptyViewportHintTimer()
+  }
 }
 
 function onEdgesChange(changes: EdgeChange[]) {
@@ -329,6 +453,12 @@ function onSelectionEnd() {
 
 function onNodeClick(event: NodeMouseEvent) {
   if (event.event && isHandleEvent(event.event)) return
+  if (props.contextPicking) {
+    event.event?.preventDefault()
+    event.event?.stopPropagation()
+    emit('pick-context-node', event.node as AiFlowNode)
+    return
+  }
   if (!isMultiSelectEvent(event.event)) {
     canvasStore.selectNode(event.node.id)
     applyHighlight(event.node.id)
@@ -392,9 +522,29 @@ function isMultiSelectEvent(event: MouseEvent | TouchEvent) {
   return event.metaKey || event.ctrlKey
 }
 
-function emitSchedulePanel() {
+function onViewportChange() {
   emit('schedule-panel')
+  scheduleEmptyViewportCheck()
 }
+
+watch(
+  () => nodes.value.map(node => `${node.id}:${node.position.x}:${node.position.y}`).join('|'),
+  () => {
+    if (!lastCreatedNodeId && nodes.value.length > 0) {
+      lastCreatedNodeId = nodes.value.at(-1)?.id ?? null
+    }
+    if (nodes.value.length === 0) {
+      lastCreatedNodeId = null
+      showEmptyViewportHint.value = false
+      clearEmptyViewportHintTimer()
+    }
+  },
+  { flush: 'post' },
+)
+
+onBeforeUnmount(() => {
+  clearEmptyViewportHintTimer()
+})
 
 defineExpose({ addNodeAtScreen, addNodeConnected, addNodeInViewport })
 </script>

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useChatStore } from '@/stores/chat'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input/types'
+import type { ChatContextNode } from '@/types/chat'
 
 import ChatHeader from './components/ChatHeader.vue'
 import ChatSessionHistory from './components/ChatSessionHistory.vue'
@@ -12,7 +13,11 @@ import ChatInputArea from './components/ChatInputArea.vue'
 const chatStore = useChatStore()
 const emit = defineEmits<{  
   (e: 'close'): void
+  (e: 'beginCanvasContextPick'): void
 }>()
+const contextNodes = defineModel<ChatContextNode[]>('contextNodes', {
+  default: () => [],
+})
 const showHistory = ref(false)
 
 const hasMessages = computed(() => chatStore.messages.length > 0)
@@ -22,9 +27,11 @@ const inputStatus = computed(() =>
 
 async function handleSubmit(payload: PromptInputMessage) {
   const text = payload.text?.trim()
+  const nodes = payload.contextNodes ?? contextNodes.value
 
-  if (!text && payload.files.length === 0) return
-  await chatStore.sendMessage(text, payload.files)
+  if (!text && payload.files.length === 0 && nodes.length === 0) return
+  await chatStore.sendMessage(text, payload.files, nodes)
+  contextNodes.value = []
 }
 
 function handleSuggestion(text: string) {
@@ -84,10 +91,12 @@ onMounted(() => {
         :streaming-enabled="chatStore.streamingEnabled"
         :is-catalog-loading="chatStore.isCatalogLoading"
         :disabled="chatStore.isLoading || chatStore.isSessionLoading"
+        v-model:context-nodes="contextNodes"
         @update:chat-mode="chatStore.setChatMode"
         @update:selected-skill-id="chatStore.setSelectedSkillId"
         @update:selected-expert-id="chatStore.setSelectedExpertId"
         @update:streaming-enabled="chatStore.setStreamingMode"
+        @begin-canvas-context-pick="emit('beginCanvasContextPick')"
         @submit="handleSubmit"
       />
     </main>

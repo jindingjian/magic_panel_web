@@ -2,11 +2,12 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { v4 as uuidv4 } from 'uuid'
 
-import { chatApi, type ChatStreamEvent, type SendAttachmentPayload } from '@/api/chat'
+import { chatApi, type ChatStreamEvent, type SendAttachmentPayload, type SendContextNodePayload } from '@/api/chat'
 import type {
   ChatAttachment,
   ChatAttachmentType,
   ChatCheckerResult,
+  ChatContextNode,
   ChatExpert,
   ChatExpertStep,
   ChatMessage,
@@ -50,10 +51,15 @@ function isDraftSession(session: ChatSession) {
   return session.isDraft || session.id.startsWith(DRAFT_SESSION_PREFIX)
 }
 
-function sessionTitleFromMessage(text: string, attachments: ChatPendingAttachment[] | ChatAttachment[]) {
+function sessionTitleFromMessage(
+  text: string,
+  attachments: ChatPendingAttachment[] | ChatAttachment[],
+  contextNodes: ChatContextNode[] = [],
+) {
   const trimmed = text.trim()
   if (trimmed) return trimmed.slice(0, 24)
   if (attachments.length) return attachments[0]?.filename || '附件会话'
+  if (contextNodes.length) return contextNodes[0]?.title || '画布引用会话'
   return '新会话'
 }
 
@@ -99,6 +105,21 @@ function attachmentRequestPayload(attachment: ChatAttachment): SendAttachmentPay
   }
 }
 
+function contextNodeRequestPayload(node: ChatContextNode): SendContextNodePayload {
+  const payload: SendContextNodePayload = {
+    id: node.id,
+  }
+
+  if (node.src) {
+    payload.src = node.src
+  }
+  if (node.kind === 'text' && node.text) {
+    payload.text = node.text
+  }
+
+  return payload
+}
+
 function inferAttachmentType(mediaType: string): ChatAttachmentType {
   if (mediaType.startsWith('image/')) return 'image'
   if (mediaType.startsWith('video/')) return 'video'
@@ -112,6 +133,9 @@ function messagePreview(message?: ChatMessage) {
   if (text) return text
   if (message.attachments?.length) {
     return message.attachments[0]?.filename || `附件 ${message.attachments.length}`
+  }
+  if (message.contextNodes?.length) {
+    return message.contextNodes[0]?.title || `画布引用 ${message.contextNodes.length}`
   }
   return ''
 }
@@ -174,11 +198,16 @@ async function resolveMessageAttachmentUrls(messages: ChatMessage[]) {
   messages.forEach(rebuildMessageBlocks)
 }
 
-function createUserMessage(messageText: string, attachments: ChatAttachment[]): ChatMessage {
+function createUserMessage(
+  messageText: string,
+  attachments: ChatAttachment[],
+  contextNodes: ChatContextNode[] = [],
+): ChatMessage {
   const message: ChatMessage = {
     role: 'user',
     content: messageText,
     attachments,
+    contextNodes,
     blocks: [],
   }
   rebuildMessageBlocks(message)
@@ -877,9 +906,17 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  async function sendMessage(text: string, attachments: ChatPendingAttachment[] = []) {
+  async function sendMessage(
+    text: string,
+    attachments: ChatPendingAttachment[] = [],
+    contextNodes: ChatContextNode[] = [],
+  ) {
     const messageText = text.trim()
-    if ((!messageText && attachments.length === 0) || isLoading.value || isSessionLoading.value) return
+    if (
+      (!messageText && attachments.length === 0 && contextNodes.length === 0)
+      || isLoading.value
+      || isSessionLoading.value
+    ) return
     if (!currentSession.value) insertDraftSession()
 
     ensureModeSelection(chatMode.value)
@@ -896,7 +933,7 @@ export const useChatStore = defineStore('chat', () => {
     let session = currentSession.value!
     applyControlSelectionToSession(session)
     const isFirstMessage = session.messages.length === 0
-    const title = isFirstMessage ? sessionTitleFromMessage(messageText, attachments) : session.title
+    const title = isFirstMessage ? sessionTitleFromMessage(messageText, attachments, contextNodes) : session.title
     let createdConversationId: string | null = null
     let userMessage: ChatMessage | null = null
     let assistantMessage: ChatMessage | null = null
@@ -911,8 +948,9 @@ export const useChatStore = defineStore('chat', () => {
 
       const uploadedAttachments = uploadedAttachmentsFromInput(attachments)
       const requestAttachments = uploadedAttachments.map(attachmentRequestPayload)
+      const requestContextNodes = contextNodes.map(contextNodeRequestPayload)
 
-      userMessage = createUserMessage(messageText, uploadedAttachments)
+      userMessage = createUserMessage(messageText, uploadedAttachments, contextNodes)
       assistantMessage = createAssistantMessage(true)
 
       session.messages.push(userMessage, assistantMessage)
@@ -930,6 +968,7 @@ export const useChatStore = defineStore('chat', () => {
           conversationId: session.id,
           message: messageText,
           attachments: requestAttachments,
+          contextNodes: requestContextNodes,
         })
         if (reply.userMessageId) {
           userMessage.id = reply.userMessageId
@@ -944,6 +983,7 @@ export const useChatStore = defineStore('chat', () => {
           mode,
           message: messageText,
           attachments: requestAttachments,
+          contextNodes: requestContextNodes,
           skillId,
           expertId,
           onEvent: event => handleStreamEvent(

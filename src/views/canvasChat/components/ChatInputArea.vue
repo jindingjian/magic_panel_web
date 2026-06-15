@@ -15,20 +15,26 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { Switch } from '@/components/ui/switch'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input/types'
-import type { ChatExpert, ChatMode, ChatSkill } from '@/types/chat'
-import { Bot, MessageCircle, Sparkles, Loader2 } from 'lucide-vue-next'
+import type { ChatContextNode, ChatExpert, ChatMode, ChatSkill } from '@/types/chat'
+import { Bot, MessageCircle, Sparkles, Loader2, MousePointer2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import ChatInputAttachments from './ChatInputAttachments.vue'
 
 const emit = defineEmits<{
   (e: 'submit', payload: PromptInputMessage): void
+  (e: 'beginCanvasContextPick'): void
   (e: 'update:chatMode', value: ChatMode): void
   (e: 'update:selectedSkillId', value: string): void
   (e: 'update:selectedExpertId', value: string): void
   (e: 'update:streamingEnabled', value: boolean): void
 }>()
+
+const contextNodes = defineModel<ChatContextNode[]>('contextNodes', {
+  default: () => [],
+})
 
 interface Props {
   status?: 'ready' | 'streaming'
@@ -60,6 +66,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const inputError = ref('')
 const isAttachmentUploadBlocked = ref(false)
+const actionMenuOpen = ref(false)
 
 const activeDescription = computed(() => {
   if (props.chatMode === 'skill') {
@@ -99,7 +106,10 @@ function handleSubmit(payload: PromptInputMessage) {
   }
 
   inputError.value = ''
-  emit('submit', payload)
+  emit('submit', {
+    ...payload,
+    contextNodes: [...contextNodes.value],
+  })
 }
 
 const FILE_TYPE_ERROR_MESSAGES: Record<string, string> = {
@@ -122,6 +132,15 @@ function handleUploadBlocked(value: boolean) {
 function handleUploadError(message: string) {
   inputError.value = message
 }
+
+function removeContextNode(id: string) {
+  contextNodes.value = contextNodes.value.filter(node => node.id !== id)
+}
+
+function beginCanvasContextPick() {
+  actionMenuOpen.value = false
+  emit('beginCanvasContextPick')
+}
 </script>
 
 <template>
@@ -139,8 +158,10 @@ function handleUploadError(message: string) {
         @error="handleInputError"
       >
         <ChatInputAttachments
+          :context-nodes="contextNodes"
           @update:upload-blocked="handleUploadBlocked"
           @upload-error="handleUploadError"
+          @remove-context-node="removeContextNode"
         />
 
         <PromptInputBody>
@@ -271,7 +292,7 @@ function handleUploadError(message: string) {
               </select>
             </div>
 
-            <PromptInputActionMenu>
+            <PromptInputActionMenu v-model:open="actionMenuOpen">
               <PromptInputActionMenuTrigger
                 variant="ghost"
                 size="icon-sm"
@@ -285,6 +306,16 @@ function handleUploadError(message: string) {
                   label="添加附件"
                   class="cursor-pointer rounded-md text-white/82 focus:bg-white/[0.08] focus:text-white"
                 />
+
+                <DropdownMenuItem
+                  class="cursor-pointer rounded-md text-white/82 focus:bg-white/[0.08] focus:text-white"
+                  @select="beginCanvasContextPick"
+                >
+                  <MousePointer2 class="mr-2 size-4" />
+                  从画布添加
+                </DropdownMenuItem>
+
+                <DropdownMenuSeparator class="bg-white/10" />
 
                 <div class="flex items-center justify-between rounded-md px-2 py-1.5">
                   <div>
