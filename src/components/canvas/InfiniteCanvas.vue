@@ -36,8 +36,16 @@
       @viewport-change="emitSchedulePanel"
     >
       <Background variant="dots" pattern-color="#2a2a2e" :gap="24" :size="1.5" />
-      <MiniMap position="bottom-left" />
-      <Controls position="bottom-left" class="!left-[212px]" />
+      <MiniMap
+        position="bottom-left"
+        class="canvas-minimap"
+        mask-color="rgba(143, 168, 255, 0.16)"
+        mask-stroke-color="rgba(143, 168, 255, 0.45)"
+        :mask-stroke-width="1"
+        node-color="#3f3f46"
+        node-stroke-color="#71717a"
+      />
+      <Controls position="bottom-left" class="canvas-controls !left-[212px]" />
 
       <template #node-ai="nodeProps">
         <AiNode
